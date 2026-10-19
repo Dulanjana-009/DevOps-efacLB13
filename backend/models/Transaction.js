@@ -32,12 +32,17 @@ const transactionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-transactionSchema.pre("save", async function (next) {
+  transactionSchema.pre("save", async function () {
   if (!this.transactionId) {
-    const count = await mongoose.model("Transaction").countDocuments();
-    this.transactionId = `T${String(count + 1).padStart(4, "0")}`;
-  }
-  next();
-});
+    const last = await mongoose
+      .model("Transaction")
+      .findOne()
+      .sort({ createdAt: -1, _id: -1 })
+      .select("transactionId");
+
+    const nextNumber = last ? parseInt(last.transactionId.slice(1), 10) + 1 : 1;
+    this.transactionId = `T${String(nextNumber).padStart(4, "0")}`;
+    }
+  });
 
 module.exports = mongoose.model("Transaction", transactionSchema);
