@@ -279,7 +279,7 @@ function Dashboard() {
                         <td>{item.bookTitle}</td>
                         <td>{item.dueDate}</td>
                         <td>
-                          <StatusBadge status={getTransactionStatus(transaction)} />
+                          <StatusBadge status={getTransactionStatus(item)} />
                         </td>
                       </tr>
                     ))}
