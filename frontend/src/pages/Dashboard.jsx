@@ -235,7 +235,7 @@ function Dashboard() {
 
                       <td>
                         <StatusBadge
-                          status={getTransactionStatus(transaction)}
+                          status={getTransactionStatus(item)}
                         />
                       </td>
                     </tr>
