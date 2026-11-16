@@ -282,8 +282,7 @@ function Dashboard() {
                           <StatusBadge status={getTransactionStatus(item)} />
                         </td>
                       </tr>
-                    ))}
-                </tbody>
+                    ))}                </tbody>
               </table>
             </div>
           )}
