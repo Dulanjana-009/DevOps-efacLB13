@@ -1,8 +1,5 @@
 import { useState } from "react";
-
-import {
-  categories,
-} from "../context/LibraryContext";
+import { categories } from "../constants/categories";
 
 function BookForm({
   initialData,

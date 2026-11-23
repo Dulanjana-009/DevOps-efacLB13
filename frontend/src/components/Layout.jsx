@@ -17,7 +17,7 @@ import ConfirmModal
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 function Layout({ children }) {
   const navigate = useNavigate();

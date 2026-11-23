@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { authApi, membersApi } from "../services/api";
-
-const AuthContext = createContext(null);
+import { AuthContext } from "./auth-context";
 
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(() => {
@@ -28,10 +27,36 @@ export function AuthProvider({ children }) {
     }
   };
 
-  useEffect(() => {
-    if (currentUser) refreshMembers(currentUser.role);
-    else setUsers([]);
-  }, [currentUser?.id, currentUser?.role]);
+ const userId = currentUser?.id;
+const userRole = currentUser?.role;
+
+useEffect(() => {
+  let cancelled = false;
+
+  async function loadMembers() {
+    if (userRole !== "admin" && userRole !== "librarian") {
+      return;
+    }
+
+    try {
+      const members = await membersApi.list();
+
+      if (!cancelled) {
+        setUsers(members);
+      }
+    } catch (error) {
+      if (!cancelled) {
+        console.error("Failed to load members:", error.message);
+      }
+    }
+  }
+
+  loadMembers();
+
+  return () => {
+    cancelled = true;
+  };
+}, [userId, userRole]);
 
   const login = async (username, password) => {
     try {
@@ -108,12 +133,18 @@ export function AuthProvider({ children }) {
       return { success: false, message: error.message };
     }
   };
-
+const visibleUsers =
+  userRole === "admin" || userRole === "librarian"
+    ? users
+    : currentUser
+      ? [currentUser]
+      : [];
   return <AuthContext.Provider value={{
-    users, currentUser, login, logout, registerMember, createMember,
-    updateMember, deleteMemberAccount, updateOwnProfile, changePassword,
-    refreshMembers,
-  }}>{children}</AuthContext.Provider>;
+  users: visibleUsers,
+  currentUser, login, logout, registerMember, createMember,
+  updateMember, deleteMemberAccount, updateOwnProfile,
+  changePassword, refreshMembers,
+}}>
+  {children}
+</AuthContext.Provider>;
 }
-
-export function useAuth() { return useContext(AuthContext); }

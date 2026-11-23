@@ -12,8 +12,8 @@ import {
 
 import { Link } from "react-router-dom";
 
-import { useAuth } from "../context/AuthContext";
-import { useLibrary } from "../context/LibraryContext";
+import { useAuth } from "../context/auth-context";
+import { useLibrary } from "../context/hooks";
 
 function Dashboard() {
   const { currentUser, users } = useAuth();
@@ -235,7 +235,7 @@ function Dashboard() {
 
                       <td>
                         <StatusBadge
-                          status={getTransactionStatus(item)}
+                          status={getTransactionStatus(transaction)}
                         />
                       </td>
                     </tr>

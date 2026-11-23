@@ -1,8 +1,5 @@
-import {
-  createContext,
-  useContext,
-  useState,
-} from "react";
+import { useState } from "react";
+import { ToastContext } from "./contexts";
 
 import {
   CheckCircle,
@@ -10,7 +7,7 @@ import {
   X,
 } from "lucide-react";
 
-const ToastContext = createContext(null);
+
 
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
@@ -58,8 +55,4 @@ export function ToastProvider({ children }) {
       )}
     </ToastContext.Provider>
   );
-}
-
-export function useToast() {
-  return useContext(ToastContext);
 }

@@ -12,11 +12,11 @@ import { useState } from "react";
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 import {
   useToast,
-} from "../context/ToastContext";
+} from "../context/hooks";
 
 function Profile() {
   const {

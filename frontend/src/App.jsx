@@ -4,7 +4,7 @@ import {
   Routes,
 } from "react-router-dom";
 
-import { useAuth } from "./context/AuthContext";
+import { useAuth } from "./context/auth-context";
 
 import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute";

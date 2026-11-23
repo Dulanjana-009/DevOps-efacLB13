@@ -18,11 +18,11 @@ import {
 
 import {
   useLibrary,
-} from "../context/LibraryContext";
+} from "../context/hooks";
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 function BookDetails() {
   const { id } = useParams();

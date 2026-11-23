@@ -12,11 +12,11 @@ import MemberForm
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 import {
   useToast,
-} from "../context/ToastContext";
+} from "../context/hooks";
 
 function AddMember() {
   const navigate = useNavigate();

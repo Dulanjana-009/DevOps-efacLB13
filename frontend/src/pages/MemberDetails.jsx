@@ -16,11 +16,11 @@ import {
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 import {
   useLibrary,
-} from "../context/LibraryContext";
+} from "../context/hooks";
 
 function MemberDetails() {
   const { id } = useParams();

@@ -10,15 +10,15 @@ import { useState } from "react";
 
 import {
   useAuth,
-} from "../context/AuthContext";
+} from "../context/auth-context";
 
 import {
   useLibrary,
-} from "../context/LibraryContext";
+} from "../context/hooks";
 
 import {
   useToast,
-} from "../context/ToastContext";
+} from "../context/hooks";
 
 import ConfirmModal
   from "../components/ConfirmModal";

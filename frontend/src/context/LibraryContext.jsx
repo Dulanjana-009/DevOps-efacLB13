@@ -1,9 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { LibraryContext } from "./contexts";
 import { booksApi, transactionsApi } from "../services/api";
-import { useAuth } from "./AuthContext";
+import { useAuth } from "./hooks";
 
-const LibraryContext = createContext(null);
-export const categories = ["Programming", "Networking", "Database", "Science", "Mathematics", "Other"];
 
 const dateOnly = (value) => value ? String(value).slice(0, 10) : null;
 const normalizeTransaction = (t) => ({
@@ -24,17 +23,50 @@ export function LibraryProvider({ children }) {
   const [transactions, setTransactions] = useState([]);
 
   const refreshLibrary = async () => {
-    if (!currentUser) { setBooks([]); setTransactions([]); return; }
-    try {
-      const [bookData, transactionData] = await Promise.all([booksApi.list(), transactionsApi.list()]);
-      setBooks(bookData.map(normalizeBook));
-      setTransactions(transactionData.map(normalizeTransaction));
-    } catch (error) {
-      console.error("Failed to load library data:", error.message);
-    }
-  };
+  if (!currentUser) return;
 
-  useEffect(() => { refreshLibrary(); }, [currentUser?.id]);
+  try {
+    const [bookData, transactionData] = await Promise.all([
+      booksApi.list(),
+      transactionsApi.list()
+    ]);
+
+    setBooks(bookData.map(normalizeBook));
+    setTransactions(transactionData.map(normalizeTransaction));
+  } catch (error) {
+    console.error("Failed to load library data:", error.message);
+  }
+};
+
+useEffect(() => {
+  if (!currentUser) return;
+
+  let cancelled = false;
+
+  async function loadLibrary() {
+    try {
+      const [bookData, transactionData] = await Promise.all([
+        booksApi.list(),
+        transactionsApi.list()
+      ]);
+
+      if (!cancelled) {
+        setBooks(bookData.map(normalizeBook));
+        setTransactions(transactionData.map(normalizeTransaction));
+      }
+    } catch (error) {
+      if (!cancelled) {
+        console.error("Failed to load library data:", error.message);
+      }
+    }
+  }
+
+  loadLibrary();
+
+  return () => {
+    cancelled = true;
+  };
+}, [currentUser]);
 
   const isActiveTransaction = (t) => !t.returnDate;
   const isTransactionOverdue = (t) => !t.returnDate && t.dueDate < new Date().toISOString().slice(0, 10);
@@ -92,5 +124,3 @@ export function LibraryProvider({ children }) {
     isTransactionOverdue, getTransactionStatus, refreshLibrary,
   }}>{children}</LibraryContext.Provider>;
 }
-
-export function useLibrary() { return useContext(LibraryContext); }
