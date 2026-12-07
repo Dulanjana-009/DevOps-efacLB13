@@ -1,2 +1,22 @@
 
 /.env
+
+# Environment secrets
+.env
+.env.*
+
+# Local backups and Jenkins agent
+/agent.jar
+/compose.yaml.backup
+/frontend/src-backup/
+*~
+
+# Terraform generated files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+/terraform/tfplan
+*.tfvars
+*.tfvars.json
+crash.log
