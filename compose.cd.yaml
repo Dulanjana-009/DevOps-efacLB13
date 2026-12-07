@@ -1,0 +1,52 @@
+services:
+  frontend:
+    image: dulanjanayatagama/library-frontend:${IMAGE_TAG:-ci-9}
+    ports:
+      - "127.0.0.1:5174:5173"
+    environment:
+      VITE_API_URL: "http://localhost:5001/api"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - cd_network
+
+  backend:
+    image: dulanjanayatagama/library-backend:${IMAGE_TAG:-ci-9}
+    ports:
+      - "127.0.0.1:5001:5000"
+    environment:
+      PORT: "5000"
+      MONGODB_URI: "mongodb://mongo:27017/libraryms"
+      JWT_SECRET: "${JWT_SECRET:?Set CD JWT_SECRET}"
+      CORS_ORIGIN: "http://localhost:5174"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - cd_network
+
+  mongo:
+    image: mongo:7.0
+    volumes:
+      - cd_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - cd_network
+
+networks:
+  cd_network:
+    external: true
+    name: libraryms-cd-network
+
+volumes:
+  cd_mongo_data:
+    external: true
+    name: libraryms-cd-mongo-data
