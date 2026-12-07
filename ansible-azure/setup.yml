@@ -1,0 +1,286 @@
+---
+- name: Configure Azure Library Management Server
+  hosts: azure_deployment
+  gather_facts: true
+  become: false
+
+  vars:
+    data_disk: /dev/disk/azure/scsi1/lun0
+    data_mount: /srv/libraryms-data
+    mongo_path: /srv/libraryms-data/mongo
+    runtime_dir: "/run/user/{{ ansible_user_uid }}"
+
+  tasks:
+
+    # Verify deployment target
+
+    - name: Verify correct Azure VM
+      ansible.builtin.assert:
+        that:
+          - ansible_hostname == "libraryms-vm"
+          - ansible_user_id == "azureuser"
+          - ansible_distribution == "Ubuntu"
+          - ansible_distribution_version == "24.04"
+        fail_msg: "Incorrect deployment target."
+
+    # Persistent MongoDB storage
+
+    - name: Configure persistent data disk
+      become: true
+      block:
+
+        - name: Verify and prepare MongoDB disk
+          ansible.builtin.shell: |
+            set -euo pipefail
+
+            disk="$(readlink -e {{ data_disk }})"
+
+            test -b "$disk"
+
+            test "$(lsblk -dn -o TYPE "$disk")" = "disk"
+
+            test "$(lsblk -bdn -o SIZE "$disk")" = "17179869184"
+
+            test "$(lsblk -nr -o TYPE "$disk")" = "disk"
+
+            disk_id="$(lsblk -dn -o MAJ:MIN "$disk")"
+            root_id="$(findmnt -n -o MAJ:MIN /)"
+
+            test "$disk_id" != "$root_id"
+
+            mounts="$(lsblk -dn -o MOUNTPOINTS "$disk")"
+
+            if [ -n "$mounts" ] && [ "$mounts" != "{{ data_mount }}" ]; then
+              echo "Unexpected disk mount point"
+              exit 1
+            fi
+
+            if mountpoint -q {{ data_mount }}; then
+              mounted_id="$(findmnt -n -o MAJ:MIN --mountpoint {{ data_mount }})"
+              test "$mounted_id" = "$disk_id"
+            fi
+
+            signatures="$(wipefs -n --noheadings --output TYPE "$disk")"
+
+            if [ -z "$signatures" ]; then
+              test -z "$mounts"
+              mkfs.ext4 -L libraryms-data "$disk"
+              echo "FORMATTED"
+            elif [ "$signatures" = "ext4" ]; then
+              echo "Existing ext4 filesystem preserved"
+            else
+              echo "Unexpected disk signatures. Refusing to format."
+              exit 1
+            fi
+          args:
+            executable: /bin/bash
+          register: disk_setup
+          changed_when: "'FORMATTED' in disk_setup.stdout"
+
+        - name: Read persistent disk UUID
+          ansible.builtin.command:
+            argv:
+              - blkid
+              - -s
+              - UUID
+              - -o
+              - value
+              - "{{ data_disk }}"
+          register: disk_uuid
+          changed_when: false
+
+        - name: Create mount directory
+          ansible.builtin.file:
+            path: "{{ data_mount }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Configure persistent mount in fstab
+          ansible.builtin.lineinfile:
+            path: /etc/fstab
+            regexp: '^\S+\s+/srv/libraryms-data\s+'
+            line: "UUID={{ disk_uuid.stdout }} {{ data_mount }} ext4 defaults 0 2"
+            backup: true
+            state: present
+
+        - name: Check whether data disk is mounted
+          ansible.builtin.command:
+            argv:
+              - mountpoint
+              - -q
+              - "{{ data_mount }}"
+          register: mount_status
+          changed_when: false
+          failed_when: mount_status.rc not in [0, 32]
+
+        - name: Mount persistent disk
+          ansible.builtin.command:
+            argv:
+              - mount
+              - "{{ data_mount }}"
+          when: mount_status.rc != 0
+
+        - name: Verify mounted filesystem UUID
+          ansible.builtin.command:
+            argv:
+              - findmnt
+              - -n
+              - -o
+              - UUID
+              - --mountpoint
+              - "{{ data_mount }}"
+          register: mounted_uuid
+          changed_when: false
+
+        - name: Verify correct persistent disk
+          ansible.builtin.assert:
+            that:
+              - mounted_uuid.stdout == disk_uuid.stdout
+
+        - name: Check MongoDB data directory
+          ansible.builtin.stat:
+            path: "{{ mongo_path }}"
+          register: mongo_directory
+
+        - name: Reject unexpected MongoDB path
+          ansible.builtin.assert:
+            that:
+              - mongo_directory.stat.isdir
+              - not mongo_directory.stat.islnk
+          when: mongo_directory.stat.exists
+
+        - name: Create MongoDB data directory
+          ansible.builtin.file:
+            path: "{{ mongo_path }}"
+            state: directory
+            owner: azureuser
+            group: azureuser
+            mode: "0700"
+          when: not mongo_directory.stat.exists
+
+    # Docker installation
+
+    - name: Install Docker packages
+      become: true
+      block:
+
+        - name: Install required system packages
+          ansible.builtin.apt:
+            name:
+              - ca-certificates
+              - curl
+              - uidmap
+              - dbus-user-session
+              - slirp4netns
+              - fuse-overlayfs
+            state: present
+            update_cache: true
+            cache_valid_time: 3600
+            lock_timeout: 180
+
+        - name: Create apt keyring directory
+          ansible.builtin.file:
+            path: /etc/apt/keyrings
+            state: directory
+            mode: "0755"
+
+        - name: Download Docker repository key
+          ansible.builtin.get_url:
+            url: https://download.docker.com/linux/ubuntu/gpg
+            dest: /etc/apt/keyrings/docker.asc
+            mode: "0644"
+
+        - name: Configure Docker apt repository
+          ansible.builtin.apt_repository:
+            repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable"
+            filename: docker
+            state: present
+            update_cache: true
+
+        - name: Install Docker Engine and Compose
+          ansible.builtin.apt:
+            name:
+              - docker-ce
+              - docker-ce-cli
+              - containerd.io
+              - docker-buildx-plugin
+              - docker-compose-plugin
+              - docker-ce-rootless-extras
+            state: present
+            lock_timeout: 180
+            policy_rc_d: 101
+
+        - name: Disable rootful Docker services
+          ansible.builtin.systemd:
+            name: "{{ item }}"
+            state: stopped
+            enabled: false
+          loop:
+            - docker.socket
+            - docker.service
+
+        - name: Enable user service persistence
+          ansible.builtin.command:
+            argv:
+              - loginctl
+              - enable-linger
+              - azureuser
+          args:
+            creates: /var/lib/systemd/linger/azureuser
+
+    # Rootless Docker
+
+    - name: Configure Rootless Docker
+      environment:
+        XDG_RUNTIME_DIR: "{{ runtime_dir }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path={{ runtime_dir }}/bus"
+
+      block:
+
+        - name: Verify user session bus
+          ansible.builtin.wait_for:
+            path: "{{ runtime_dir }}/bus"
+            timeout: 60
+
+        - name: Install rootless Docker service
+          ansible.builtin.command:
+            cmd: dockerd-rootless-setuptool.sh install
+            creates: /home/azureuser/.config/systemd/user/docker.service
+
+        - name: Enable and start rootless Docker
+          ansible.builtin.systemd:
+            name: docker.service
+            scope: user
+            enabled: true
+            state: started
+
+        - name: Verify Docker Engine
+          ansible.builtin.command:
+            cmd: docker --context rootless info
+          register: docker_info
+          changed_when: false
+
+        - name: Confirm rootless operation
+          ansible.builtin.assert:
+            that:
+              - "'rootless' in docker_info.stdout"
+
+        - name: Verify Docker Compose
+          ansible.builtin.command:
+            cmd: docker --context rootless compose version
+          register: compose_version
+          changed_when: false
+
+        - name: Show Docker Compose version
+          ansible.builtin.debug:
+            var: compose_version.stdout
+
+    - name: Azure setup completed
+      ansible.builtin.debug:
+        msg:
+          - "Azure VM configured successfully."
+          - "Persistent MongoDB disk mounted."
+          - "Rootless Docker configured."
+          - "Docker Compose ready."

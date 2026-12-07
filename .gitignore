@@ -20,3 +20,10 @@
 *.tfvars
 *.tfvars.json
 crash.log
+# Azure deployment local files
+/ansible-azure/inventory.ini
+/terraform-azure/.terraform/
+/terraform-azure/*.tfplan
+/terraform-azure/*.tfstate
+/terraform-azure/*.tfstate.*
+/terraform-azure/*.tfvars

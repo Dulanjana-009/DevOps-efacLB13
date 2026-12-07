@@ -1,0 +1,216 @@
+---
+- name: Deploy Library Management System to Azure
+  hosts: azure_deployment
+  gather_facts: true
+  become: false
+
+  vars:
+    deploy_dir: /home/azureuser/libraryms-azure
+    data_mount: /srv/libraryms-data
+    data_disk: /dev/disk/azure/scsi1/lun0
+    env_file: /home/azureuser/libraryms-azure/.env
+
+    compose_command:
+      - docker
+      - --context
+      - rootless
+      - compose
+      - --env-file
+      - "{{ env_file }}"
+      - -p
+      - libraryms-azure
+      - -f
+      - "{{ deploy_dir }}/compose.azure.yaml"
+
+  environment:
+    IMAGE_TAG: "{{ image_tag }}"
+
+  tasks:
+
+    # ========================================
+    # 1. Verify deployment target
+    # ========================================
+
+    - name: Validate deployment target
+      ansible.builtin.assert:
+        that:
+          - ansible_hostname == "libraryms-vm"
+          - ansible_user_id == "azureuser"
+          - image_tag is defined
+          - image_tag is match('^ci-[0-9]+$')
+        fail_msg: "Invalid deployment target or image tag."
+
+    # ========================================
+    # 2. Verify persistent storage
+    # ========================================
+
+    - name: Verify MongoDB persistent disk
+      ansible.builtin.shell: |
+        set -euo pipefail
+
+        mountpoint -q "{{ data_mount }}"
+
+        disk="$(readlink -e "{{ data_disk }}")"
+
+        disk_id="$(lsblk -dn -o MAJ:MIN "$disk")"
+
+        mount_id="$(findmnt -n -o MAJ:MIN --mountpoint "{{ data_mount }}")"
+
+        test "$disk_id" = "$mount_id"
+
+        test -d "{{ data_mount }}/mongo"
+
+        echo "Persistent MongoDB storage verified"
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    # ========================================
+    # 3. Verify Rootless Docker
+    # ========================================
+
+    - name: Verify Docker Engine
+      ansible.builtin.command:
+        cmd: docker --context rootless info
+      register: docker_info
+      changed_when: false
+
+    - name: Confirm rootless Docker
+      ansible.builtin.assert:
+        that:
+          - "'rootless' in docker_info.stdout"
+
+    # ========================================
+    # 4. Prepare remote deployment directory
+    # ========================================
+
+    - name: Create Azure deployment directory
+      ansible.builtin.file:
+        path: "{{ deploy_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Copy Azure Docker Compose file
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../compose.azure.yaml"
+        dest: "{{ deploy_dir }}/compose.azure.yaml"
+        mode: "0600"
+
+    # ========================================
+    # 5. Generate JWT secret only once
+    # ========================================
+
+    - name: Create protected deployment environment
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+
+        secret="$(openssl rand -hex 32)"
+
+        printf 'JWT_SECRET=%s\n' "$secret" > "{{ env_file }}"
+      args:
+        executable: /bin/bash
+        creates: "{{ env_file }}"
+      no_log: true
+
+    - name: Protect deployment environment file
+      ansible.builtin.file:
+        path: "{{ env_file }}"
+        state: file
+        mode: "0600"
+
+    # ========================================
+    # 6. Validate Docker Compose
+    # ========================================
+
+    - name: Validate Compose configuration
+      ansible.builtin.command:
+        argv: "{{ compose_command + ['config', '--quiet'] }}"
+      changed_when: false
+
+    # ========================================
+    # 7. Pull versioned Docker Hub images
+    # ========================================
+
+    - name: Pull Docker Hub images
+      ansible.builtin.command:
+        argv: "{{ compose_command + ['pull'] }}"
+
+    # ========================================
+    # 8. Deploy application containers
+    # ========================================
+
+    - name: Deploy Azure application containers
+      ansible.builtin.command:
+        argv: "{{ compose_command + ['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180'] }}"
+
+    # ========================================
+    # 9. Verify frontend
+    # ========================================
+
+    - name: Verify frontend HTTP response
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5175
+        status_code: 200
+      register: frontend_http
+      retries: 15
+      delay: 5
+      until: frontend_http.status | default(0) == 200
+
+    # ========================================
+    # 10. Verify backend
+    # ========================================
+
+    - name: Verify backend port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 5002
+        timeout: 90
+
+    - name: Verify backend CORS
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5002/api
+        method: OPTIONS
+        headers:
+          Origin: "http://localhost:5175"
+          Access-Control-Request-Method: POST
+          Access-Control-Request-Headers: "Content-Type, Authorization"
+        status_code:
+          - 200
+          - 204
+      register: cors_response
+
+    - name: Confirm permitted frontend origin
+      ansible.builtin.assert:
+        that:
+          - cors_response.access_control_allow_origin | default('') == "http://localhost:5175"
+
+    # ========================================
+    # 11. Verify MongoDB
+    # ========================================
+
+    - name: Verify MongoDB connectivity
+      ansible.builtin.command:
+        argv: "{{ compose_command + ['exec', '-T', 'mongo', 'mongosh', '--quiet', '--eval', 'quit(db.adminCommand(\"ping\").ok ? 0 : 1)'] }}"
+      changed_when: false
+
+    # ========================================
+    # 12. Show deployment status
+    # ========================================
+
+    - name: List Azure application containers
+      ansible.builtin.command:
+        argv: "{{ compose_command + ['ps'] }}"
+      register: container_status
+      changed_when: false
+
+    - name: Display deployment status
+      ansible.builtin.debug:
+        var: container_status.stdout_lines
+
+    - name: Report successful Azure deployment
+      ansible.builtin.debug:
+        msg:
+          - "Azure deployment successful."
+          - "Deployed image tag: {{ image_tag }}"
+          - "Frontend, Backend and MongoDB verified."
