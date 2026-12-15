@@ -90,6 +90,7 @@ resource "azurerm_public_ip" "library_ip" {
   resource_group_name = azurerm_resource_group.library_rg.name
   allocation_method   = "Static"
   sku                 = "Standard"
+  domain_name_label   = "libraryms-efaclb13"
 }
 
 # ========================================
@@ -110,6 +111,29 @@ resource "azurerm_network_security_group" "library_nsg" {
     source_port_range          = "*"
     destination_port_range     = "22"
     source_address_prefix      = var.ssh_source_cidr
+    destination_address_prefix = "*"
+  }
+  security_rule {
+    name                       = "Allow-Public-HTTP"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "80"
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "Allow-Public-HTTPS"
+    priority                   = 120
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "443"
+    source_address_prefix      = "Internet"
     destination_address_prefix = "*"
   }
 }
