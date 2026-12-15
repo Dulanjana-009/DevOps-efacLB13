@@ -208,9 +208,24 @@
       ansible.builtin.debug:
         var: container_status.stdout_lines
 
+    - name: Verify production frontend
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5177/
+        status_code: 200
+      register: production_frontend
+      until: production_frontend.status == 200
+      retries: 10
+      delay: 5
+
+    - name: Verify production API routing
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5177/api/auth/me
+        status_code: 401
+
     - name: Report successful Azure deployment
       ansible.builtin.debug:
         msg:
           - "Azure deployment successful."
           - "Deployed image tag: {{ image_tag }}"
           - "Frontend, Backend and MongoDB verified."
+          - "Production frontend and API verified."

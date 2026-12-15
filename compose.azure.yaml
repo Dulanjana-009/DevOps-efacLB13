@@ -15,6 +15,19 @@ services:
 
     networks:
       - azure_network
+  public_frontend:
+    image: dulanjanayatagama/library-frontend:prod-${IMAGE_TAG:?Set IMAGE_TAG}
+
+    ports:
+      - "127.0.0.1:5177:8080"
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
+    networks:
+      - azure_network
 
   backend:
     image: dulanjanayatagama/library-backend:${IMAGE_TAG:?Set IMAGE_TAG}
